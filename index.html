@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="styles.css?v=269">
+  <link rel="stylesheet" href="styles.css?v=270">
 </head>
 <body>
   <main id="app">
@@ -157,9 +157,10 @@
       <div class="actions">
         <button id="detailMapDownload" class="button tonal hidden" style="width:100%">Скачать карту</button>
         <button id="detailMark" class="button" style="width:100%">Отметить</button>
-        <button id="detailTrack" class="button outlined hidden" style="width:100%">Отправить трек</button>
-        <input id="detailTrackFile" type="file" class="hidden" accept=".gpx,.tcx,.kml,application/gpx+xml,application/vnd.garmin.tcx+xml,application/vnd.google-earth.kml+xml,application/xml,text/xml">
         <button id="detailSend" class="button tonal" style="width:100%">Отправить отметки</button>
+        <button id="detailTrack" class="button outlined hidden" style="width:100%">Отправить трек</button>
+        <p class="meta hidden" id="detailTrackHint">GPX, TCX, KML, FIT · в треке должно быть время</p>
+        <input id="detailTrackFile" type="file" class="hidden" accept=".gpx,.tcx,.kml,.fit,application/gpx+xml,application/vnd.garmin.tcx+xml,application/vnd.google-earth.kml+xml,application/vnd.garmin.fit,application/octet-stream,application/xml,text/xml">
         <button id="detailMarksButton" class="button outlined" style="width:100%">Отметки на устройстве</button>
       </div>
 
@@ -357,8 +358,8 @@
     <button class="tab" id="tabProfile"><span class="tab-icon"><svg class="icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#person"></use></svg></span><span class="tab-label">Профиль</span></button>
   </nav>
 
-  <script src="jsQR.js?v=269"></script>
-  <script src="marking.js?v=269"></script>
-  <script src="app.js?v=269"></script>
+  <script src="jsQR.js?v=270"></script>
+  <script src="marking.js?v=270"></script>
+  <script src="app.js?v=270"></script>
 </body>
 </html>

@@ -1698,6 +1698,7 @@ function renderDetail() {
   const canTrack = active && gps && !state.trackLocked &&
     Date.now() > Number(entry.startTime || 0);
   $('detailTrack').classList.toggle('hidden', !canTrack);
+  $('detailTrackHint').classList.toggle('hidden', !canTrack);
 
   // В файле дистанции старта часто нет: он лежит в координатах события.
   // Добавляем его как точку карты, иначе треугольника не видно
@@ -5467,6 +5468,80 @@ function parseTrackTime(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** FIT в точки: только записи record с временем и координатами. */
+function parseFitTrack(bytes) {
+  if (bytes.length < 12) return [];
+  const magic = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+  if (magic !== '.FIT') return [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const headerSize = bytes[0];
+  const dataSize = view.getInt32(4, true);
+  if (headerSize < 12 || dataSize <= 0) return [];
+  const end = Math.min(bytes.length, headerSize + dataSize);
+  const definitions = new Map();
+  const points = [];
+  let offset = headerSize;
+
+  const u16 = (pos, big) => big ? view.getUint16(pos, false) : view.getUint16(pos, true);
+  const u32 = (pos, big) => big ? view.getUint32(pos, false) : view.getUint32(pos, true);
+
+  while (offset < end) {
+    const header = bytes[offset];
+    offset += 1;
+    if (header & 0x40) {
+      if (offset + 5 > end) break;
+      const localType = header & 0x0F;
+      const big = bytes[offset + 1] === 1;
+      let cursor = offset + 4;
+      const count = bytes[cursor];
+      cursor += 1;
+      const fields = [];
+      for (let index = 0; index < count && cursor + 3 <= end; index += 1) {
+        fields.push({ number: bytes[cursor], size: bytes[cursor + 1] });
+        cursor += 3;
+      }
+      definitions.set(localType, fields);
+      if (cursor < end) {
+        const devCount = bytes[cursor];
+        cursor += 1 + devCount * 3;
+      }
+      offset = Math.min(cursor, end);
+      continue;
+    }
+    const fields = definitions.get(header & 0x0F);
+    if (!fields) break;
+    let cursor = offset;
+    let timestamp = null;
+    let lat = null;
+    let lon = null;
+    fields.forEach((field) => {
+      if (cursor + field.size > end) return;
+      if (field.number === 253) timestamp = u32(cursor, false);
+      if (field.number === 0) lat = view.getInt32(cursor, true);
+      if (field.number === 1) lon = view.getInt32(cursor, true);
+      cursor += field.size;
+    });
+    offset = cursor;
+    if (timestamp && lat !== null && lon !== null) {
+      points.push({
+        lat: lat * (180 / 2147483648),
+        lon: lon * (180 / 2147483648),
+        time: (timestamp + 631065600) * 1000
+      });
+    }
+  }
+  return points;
+}
+
+async function parseTrackFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length >= 12 && bytes[8] === 46 && bytes[9] === 70
+    && bytes[10] === 73 && bytes[11] === 84) {
+    return parseFitTrack(bytes);
+  }
+  return parseTrackText(new TextDecoder().decode(bytes));
+}
+
 /** GPX, TCX и KML (gx:Track) в один список точек. */
 function parseTrackText(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -5555,14 +5630,13 @@ async function importTrackFile(file) {
     setStatus('Событие ещё не началось', 'error');
     return;
   }
-  let text = '';
+  let track = [];
   try {
-    text = await file.text();
+    track = await parseTrackFile(file);
   } catch (error) {
     setStatus('Не удалось прочитать трек', 'error');
     return;
   }
-  const track = parseTrackText(text);
   if (!track.length) {
     setStatus('В треке нет точек со временем', 'error');
     return;
