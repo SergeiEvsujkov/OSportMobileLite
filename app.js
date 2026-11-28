@@ -5601,6 +5601,18 @@ function bestTrackFix(point, track, after, finish) {
   return best ? best.fix : null;
 }
 
+function hasOutsideMarks(event, track) {
+  const distance = event.distance || {};
+  const entry = event.entry || {};
+  const start = Number(entry.startTime) || 0;
+  const finish = Number(entry.finishTime) || 0;
+  const points = distance.points || [];
+  return track.some((fix) => (fix.time < start || fix.time > finish)
+    && points.some((point) => inZone(point, {
+      lat: fix.lat, lon: fix.lon, accuracy: 10
+    })));
+}
+
 function trackMarks(event, track) {
   const distance = event.distance || {};
   const entry = event.entry || {};
@@ -5676,15 +5688,17 @@ async function importTrackFile(file) {
     setStatus('В треке нет точек со временем', 'error');
     return;
   }
-  const inside = track.filter((fix) => fix.time >= Number(entry.startTime || 0)
-    && fix.time <= Number(entry.finishTime || 0)).length;
-  if (inside === 0) {
-    setStatus('Все точки трека вне периода события', 'error');
+  const outsideMarks = hasOutsideMarks(event, track);
+  state.marks = trackMarks(event, track);
+  if (!state.marks.length && outsideMarks) {
+    setStatus('Все отметки трека вне периода события', 'error');
     return;
   }
-  state.marks = trackMarks(event, track);
   state.trackLocked = true;
-  await sendResult({ allowEmpty: true });
+  await sendResult({
+    allowEmpty: true,
+    windowNote: outsideMarks ? 'часть отметок вне периода события' : ''
+  });
 }
 
 async function sendResult(options = {}) {
@@ -5751,11 +5765,12 @@ async function sendResult(options = {}) {
   try {
     await callFunction('action=result&key=' + encodeURIComponent(event.key), payload);
     dropPendingResult(event.key, result.userId);
-    setStatus('Результат отправлен', 'good');
+    setStatus('Результат отправлен' + (options.windowNote ? ` · ${options.windowNote}` : ''), 'good');
     renderHome();
     renderDetail();
   } catch (error) {
-    setStatus('Результат сохранён, отправится позже: ' + error.message, 'error');
+    setStatus('Результат сохранён, отправится позже: ' + error.message
+      + (options.windowNote ? ` · ${options.windowNote}` : ''), 'error');
   } finally {
     state.sending = false;
   }
