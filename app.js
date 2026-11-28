@@ -31,6 +31,9 @@ const state = {
   activeId: null,   // id активированной дистанции
   marks: [],
   position: null,
+  // Когда открыт экран отметки: позиции до этого момента к новой отметке
+  // не относятся — иначе на 1 КП можно отметить старт старой координатой
+  markOpenedAt: 0,
   heading: 0,
   headingSeen: false,
   lastHeadingAt: 0,
@@ -296,6 +299,7 @@ function showTab(name, options = {}) {
     state.emergencyDismissed = false;
     state.recentFixes = [];
     state.candidateFix = null;
+    state.markOpenedAt = Date.now();
   }
   $('homeScreen').classList.toggle('hidden', name !== 'events');
   $('groupScreen').classList.toggle('hidden', name !== 'group');
@@ -4491,6 +4495,9 @@ function inZone(point, position) {
 /** Пункт, у которого стоит участник. loose — без ограничения погрешности. */
 function findMarkPoint(loose) {
   if (!state.event || !state.position) return null;
+  // Координата, полученная до открытия экрана, не должна выбирать пункт:
+  // иначе на 1 КП можно отметить старт, у которого стояли раньше
+  if (!state.position.at || state.position.at < state.markOpenedAt) return null;
   if (!loose && state.position.accuracy > MAX_ACCURACY_METERS) return null;
   const points = (state.event.distance && state.event.distance.points) || [];
   for (const point of points) {
@@ -4510,7 +4517,8 @@ function bestBufferedPoint() {
   if (!state.event || !state.position) return null;
   const now = Date.now();
   const fixes = (state.recentFixes || []).filter(
-    (fix) => now - fix.at <= FIX_WINDOW_MILLIS && fix.accuracy > 0
+    (fix) => fix.at >= state.markOpenedAt
+      && now - fix.at <= FIX_WINDOW_MILLIS && fix.accuracy > 0
       && fix.accuracy <= MAX_ACCURACY_METERS
   );
   if (!fixes.length) return null;
@@ -5294,13 +5302,15 @@ function startWatch() {
         lat: position.coords.latitude,
         lon: position.coords.longitude,
         accuracy: position.coords.accuracy,
+        at: Date.now(),
       };
       // Грубые замеры сразу отбрасываем: при открытии экрана приёмник часто
       // даёт 40–80 м, и такие точки не должны попадать в буфер
       if (position.coords.accuracy > 0 && position.coords.accuracy <= MAX_ACCURACY_METERS) {
         const now = Date.now();
         state.recentFixes = (state.recentFixes || [])
-          .filter((fix) => now - fix.at <= FIX_WINDOW_MILLIS)
+          .filter((fix) => fix.at >= state.markOpenedAt
+            && now - fix.at <= FIX_WINDOW_MILLIS)
           .concat({
             lat: position.coords.latitude,
             lon: position.coords.longitude,
