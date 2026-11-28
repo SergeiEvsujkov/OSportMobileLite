@@ -30,6 +30,8 @@ const state = {
   event: null,
   activeId: null,   // id активированной дистанции
   marks: [],
+  // Результат уже рассчитан из трека: ручные отметки для него запрещены
+  trackLocked: false,
   position: null,
   // Когда открыт экран отметки: позиции до этого момента к новой отметке
   // не относятся — иначе на 1 КП можно отметить старт старой координатой
@@ -275,6 +277,10 @@ function showTab(name, options = {}) {
   // Экран отметки без активной дистанции не открывается: сначала активируйте
   if (name === 'mark' && (!state.event || state.activeId !== state.event.id)) {
     setStatus('Сначала активируйте событие', 'error');
+    return;
+  }
+  if (name === 'mark' && state.trackLocked) {
+    setStatus('Результат по треку уже рассчитан, ручные отметки запрещены', 'error');
     return;
   }
   // Вне промежутка проведения отметка не открывается — как в приложении
@@ -1687,6 +1693,12 @@ function renderDetail() {
   activateButton.textContent = active ? 'Деактивировать' : 'Активировать';
   activateButton.className = 'button' + (active ? ' outlined' : '');
 
+  // Трек: только GPS, активная дистанция и время после старта
+  const gps = String(distance.markMode || entry.markMode || 'GPS').toUpperCase() === 'GPS';
+  const canTrack = active && gps && !state.trackLocked &&
+    Date.now() > Number(entry.startTime || 0);
+  $('detailTrack').classList.toggle('hidden', !canTrack);
+
   // В файле дистанции старта часто нет: он лежит в координатах события.
   // Добавляем его как точку карты, иначе треугольника не видно
   // Точки карты — только те, что есть в маршруте, плюс старт из координат
@@ -1793,6 +1805,7 @@ function activateDistance() {
 
   state.activeId = state.event.id;
   writeJson(STORAGE.active, state.event.id);
+  state.trackLocked = false;
   state.marks = loadMarks(state.event.id);
   updateSendState();
   renderDetail();
@@ -1822,6 +1835,7 @@ function deactivateDistance() {
     }
   }
   state.marks = [];
+  state.trackLocked = false;
 
   // Остаёмся на этом же экране: дистанция просто перестаёт быть активной
   renderDetail();
@@ -5445,9 +5459,122 @@ function updateSendState() {
   button.disabled = !state.event || state.marks.length === 0;
 }
 
-async function sendResult() {
+/** Время трека: без зоны не принимаем — иначе появятся сдвиги. */
+function parseTrackTime(value) {
+  const text = String(value || '').trim();
+  if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(text)) return null;
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** GPX, TCX и KML (gx:Track) в один список точек. */
+function parseTrackText(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return [];
+  const points = [];
+
+  doc.querySelectorAll('trkpt').forEach((node) => {
+    const lat = Number(node.getAttribute('lat'));
+    const lon = Number(node.getAttribute('lon'));
+    const time = parseTrackTime(node.querySelector('time')?.textContent);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && time !== null) {
+      points.push({ lat, lon, time });
+    }
+  });
+
+  doc.querySelectorAll('Trackpoint').forEach((node) => {
+    const lat = Number(node.querySelector('LatitudeDegrees')?.textContent);
+    const lon = Number(node.querySelector('LongitudeDegrees')?.textContent);
+    const time = parseTrackTime(node.querySelector('Time')?.textContent);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && time !== null) {
+      points.push({ lat, lon, time });
+    }
+  });
+
+  const when = Array.from(doc.getElementsByTagNameNS('*', 'when'));
+  const coord = Array.from(doc.getElementsByTagNameNS('*', 'coord'));
+  if (when.length && coord.length) {
+    const count = Math.min(when.length, coord.length);
+    for (let index = 0; index < count; index += 1) {
+      const parts = String(coord[index].textContent || '').trim().split(/\s+/);
+      const lon = Number(parts[0]);
+      const lat = Number(parts[1]);
+      const time = parseTrackTime(when[index].textContent);
+      if (Number.isFinite(lat) && Number.isFinite(lon) && time !== null) {
+        points.push({ lat, lon, time });
+      }
+    }
+  }
+
+  return points.sort((left, right) => left.time - right.time);
+}
+
+/** Отметки из трека по той же зоне, что и GPS-отметка, с погрешностью 10 м. */
+function trackMarks(event, track) {
+  const distance = event.distance || {};
+  const entry = event.entry || {};
+  const start = Number(entry.startTime) || 0;
+  const finish = Number(entry.finishTime) || 0;
+  const marks = [];
+  (distance.points || []).forEach((point) => {
+    if (!Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return;
+    let best = null;
+    track.forEach((fix) => {
+      if (fix.time < start || fix.time > finish) return;
+      if (!inZone(point, { lat: fix.lat, lon: fix.lon, accuracy: 10 })) return;
+      const distance = distanceMeters(
+        Number(point.latitude), Number(point.longitude), fix.lat, fix.lon
+      );
+      if (!best || distance < best.distance
+        || (distance === best.distance && fix.time < best.fix.time)) {
+        best = { fix, distance };
+      }
+    });
+    if (best) marks.push({ code: codeOf(point), time: best.fix.time });
+  });
+  return marks.sort((left, right) => left.time - right.time);
+}
+
+async function importTrackFile(file) {
+  const event = state.event;
+  if (!event || state.activeId !== event.id) {
+    setStatus('Сначала активируйте событие', 'error');
+    return;
+  }
+  const distance = event.distance || {};
+  const entry = event.entry || {};
+  if (String(distance.markMode || entry.markMode || 'GPS').toUpperCase() !== 'GPS') {
+    setStatus('Трек принимается только для GPS-события', 'error');
+    return;
+  }
+  if (!entry.finishTime) {
+    setStatus('У события не задано время окончания', 'error');
+    return;
+  }
+  if (Date.now() <= Number(entry.startTime || 0)) {
+    setStatus('Событие ещё не началось', 'error');
+    return;
+  }
+  let text = '';
+  try {
+    text = await file.text();
+  } catch (error) {
+    setStatus('Не удалось прочитать трек', 'error');
+    return;
+  }
+  const track = parseTrackText(text);
+  if (!track.length) {
+    setStatus('В треке нет точек со временем', 'error');
+    return;
+  }
+  state.marks = trackMarks(event, track);
+  state.trackLocked = true;
+  await sendResult({ allowEmpty: true });
+}
+
+async function sendResult(options = {}) {
   if (state.sending) return;
-  if (!state.marks.length) {
+  if (!state.marks.length && !options.allowEmpty) {
     setStatus('Отметок нет: по этой дистанции ничего не отмечено, отправлять нечего.', 'error');
     return;
   }
@@ -5824,6 +5951,12 @@ function bind() {
     }
   });
   $('detailMark').addEventListener('click', () => showTab('mark'));
+  $('detailTrack').addEventListener('click', () => $('detailTrackFile').click());
+  $('detailTrackFile').addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (file) await importTrackFile(file);
+  });
   // «Отправить отметки»: если ник и код уже заданы — отправляем сразу,
   // иначе ведём в профиль, где их вводят
   $('detailSend').addEventListener('click', () => {
