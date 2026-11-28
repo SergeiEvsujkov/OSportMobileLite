@@ -5585,28 +5585,63 @@ function parseTrackText(text) {
 }
 
 /** Отметки из трека по той же зоне, что и GPS-отметка, с погрешностью 10 м. */
+function bestTrackFix(point, track, after, finish) {
+  let best = null;
+  track.forEach((fix) => {
+    if (fix.time <= after || fix.time > finish) return;
+    if (!inZone(point, { lat: fix.lat, lon: fix.lon, accuracy: 10 })) return;
+    const distance = distanceMeters(
+      Number(point.latitude), Number(point.longitude), fix.lat, fix.lon
+    );
+    if (!best || distance < best.distance
+      || (distance === best.distance && fix.time < best.fix.time)) {
+      best = { fix, distance };
+    }
+  });
+  return best ? best.fix : null;
+}
+
 function trackMarks(event, track) {
   const distance = event.distance || {};
   const entry = event.entry || {};
   const start = Number(entry.startTime) || 0;
   const finish = Number(entry.finishTime) || 0;
-  const marks = [];
-  (distance.points || []).forEach((point) => {
-    if (!Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return;
-    let best = null;
-    track.forEach((fix) => {
-      if (fix.time < start || fix.time > finish) return;
-      if (!inZone(point, { lat: fix.lat, lon: fix.lon, accuracy: 10 })) return;
-      const distance = distanceMeters(
-        Number(point.latitude), Number(point.longitude), fix.lat, fix.lon
-      );
-      if (!best || distance < best.distance
-        || (distance === best.distance && fix.time < best.fix.time)) {
-        best = { fix, distance };
-      }
-    });
-    if (best) marks.push({ code: codeOf(point), time: best.fix.time });
+  const points = distance.points || [];
+  const byCode = new Map(points.map((point) => [String(codeOf(point)), point]));
+  const order = (distance.order || []).map(String);
+  const startCode = order.find((code) => isStart(code, false))
+    || points.map((point) => String(codeOf(point))).find((code) => isStart(code, false));
+  const startPoint = startCode ? byCode.get(startCode) : null;
+  if (!startPoint) return [];
+
+  const others = points.filter((point) => !isStart(String(codeOf(point)), false));
+  const firstOther = track.find((fix) => fix.time >= start && fix.time <= finish
+    && others.some((point) => inZone(point, { lat: fix.lat, lon: fix.lon, accuracy: 10 })));
+  const cutoff = firstOther ? firstOther.time : finish;
+  const startFix = track.filter((fix) => fix.time >= start && fix.time <= cutoff
+    && inZone(startPoint, { lat: fix.lat, lon: fix.lon, accuracy: 10 })).pop();
+  if (!startFix) return [];
+
+  const marks = [{ code: startCode, time: startFix.time }];
+  let cursor = startFix.time;
+  const sequence = order.length
+    ? order.slice(1, -1)
+    : points.slice(0, -1).map((point) => String(codeOf(point)))
+      .filter((code) => !isStart(code, false) && !isFinish(code, false));
+  sequence.forEach((code) => {
+    const point = byCode.get(code);
+    if (!point) return;
+    const fix = bestTrackFix(point, track, cursor, finish);
+    if (!fix) return;
+    marks.push({ code, time: fix.time });
+    cursor = fix.time;
   });
+  const finishCode = order.length
+    ? order[order.length - 1]
+    : points.map((point) => String(codeOf(point))).find((code) => isFinish(code, false));
+  const finishPoint = finishCode ? byCode.get(finishCode) : null;
+  const finishFix = finishPoint ? bestTrackFix(finishPoint, track, cursor, finish) : null;
+  if (finishFix) marks.push({ code: finishCode, time: finishFix.time });
   return marks.sort((left, right) => left.time - right.time);
 }
 
@@ -5639,6 +5674,12 @@ async function importTrackFile(file) {
   }
   if (!track.length) {
     setStatus('В треке нет точек со временем', 'error');
+    return;
+  }
+  const inside = track.filter((fix) => fix.time >= Number(entry.startTime || 0)
+    && fix.time <= Number(entry.finishTime || 0)).length;
+  if (inside === 0) {
+    setStatus('Все точки трека вне периода события', 'error');
     return;
   }
   state.marks = trackMarks(event, track);
