@@ -1695,7 +1695,8 @@ function renderDetail() {
 
   // Трек: только GPS, активная дистанция и время после старта
   const gps = String(distance.markMode || entry.markMode || 'GPS').toUpperCase() === 'GPS';
-  const canTrack = active && gps && !state.trackLocked &&
+  const trackAllowed = distance.trackAllowed !== false;
+  const canTrack = active && gps && trackAllowed && !state.trackLocked &&
     Date.now() > Number(entry.startTime || 0);
   $('detailTrack').classList.toggle('hidden', !canTrack);
   $('detailTrackHint').classList.toggle('hidden', !canTrack);
@@ -5667,6 +5668,10 @@ async function importTrackFile(file) {
   const entry = event.entry || {};
   if (String(distance.markMode || entry.markMode || 'GPS').toUpperCase() !== 'GPS') {
     setStatus('Трек принимается только для GPS-события', 'error');
+    return;
+  }
+  if (distance.trackAllowed === false) {
+    setStatus('Автор запретил загрузку трека', 'error');
     return;
   }
   if (!entry.finishTime) {
