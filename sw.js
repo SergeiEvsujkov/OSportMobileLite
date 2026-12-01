@@ -6,7 +6,7 @@
  * запрашиваются из сети и обновляют кэш; без сети работает последняя копия.
  */
 
-const CACHE = 'osport-lite-v274';
+const CACHE = 'osport-lite-v275';
 
 const SHELL = [
   './',

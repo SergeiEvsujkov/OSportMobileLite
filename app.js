@@ -474,14 +474,14 @@ function renderHome() {
     const counts = [];
     if (distance.points) counts.push(`Количество КП: ${distance.points.length}`);
     if (entry.maxScore) counts.push(`Макс. балл: ${entry.maxScore}`);
-    if (counts.length) card.append(plainRow(counts.join(' В· ')));
+    if (counts.length) card.append(plainRow(counts.join(' · ')));
 
     const control = [];
     if (distance.controlTimeMinutes) control.push(`Контр.время: ${distance.controlTimeMinutes} мин`);
     if (distance.penaltyPerMinute || entry.penaltyPerMinute) {
       control.push(`Штраф: ${distance.penaltyPerMinute || entry.penaltyPerMinute} балл/мин`);
     }
-    if (control.length) card.append(plainRow(control.join(' В· ')));
+    if (control.length) card.append(plainRow(control.join(' · ')));
 
     card.append(plainRow(`Участников: ${participantCount(distance.results)}`));
   } else {
@@ -761,7 +761,7 @@ function detailsLine(item) {
     if (checkpoints) parts.push(`КП: ${checkpoints}`);
   }
   parts.push(`Участников: ${participantCount(distance.results)}`);
-  return plainRow(parts.join(' В· '));
+  return plainRow(parts.join(' · '));
 }
 
 function mapLine() {
@@ -1288,7 +1288,7 @@ function groupDetails(entry) {
   }
   if (hintsAvailable({ distance: entry })) parts.push('Подсказки: есть');
   parts.push(`Участников: ${entry.participants || 0}`);
-  return parts.join(' В· ');
+  return parts.join(' · ');
 }
 
 /** Сведения об одиночной записи: как на карточке облака в приложении. */
@@ -1303,7 +1303,7 @@ function detailsBlock(entry) {
     if (entry.checkPointCount) parts.push(`Количество КП: ${entry.checkPointCount}`);
     if (entry.maxScore) parts.push(`Макс. балл: ${entry.maxScore}`);
     if (entry.penaltyPerMinute) parts.push(`Штраф: ${entry.penaltyPerMinute} балл/мин`);
-    line.textContent = parts.join(' В· ');
+    line.textContent = parts.join(' · ');
     wrap.append(line);
 
     const row = document.createElement('span');
@@ -1322,7 +1322,7 @@ function detailsBlock(entry) {
     if (entry.lengthMeters) parts.push(`Длина: ${entry.lengthMeters} м`);
     if (entry.checkPointCount) parts.push(`КП: ${entry.checkPointCount}`);
     parts.push(`Участников: ${entry.participants || 0}`);
-    line.textContent = parts.join(' В· ');
+    line.textContent = parts.join(' · ');
     wrap.append(line);
   }
   return wrap;
@@ -1653,7 +1653,7 @@ function renderDetail() {
     );
     if (rogainePoints.length) counts.push(`Количество КП: ${rogainePoints.length}`);
     if (entry.maxScore) counts.push(`Макс. балл: ${entry.maxScore}`);
-    if (counts.length) rows.append(detailRow(counts.join(' В· ')));
+    if (counts.length) rows.append(detailRow(counts.join(' · ')));
     rows.append(detailRow(entry.mapExt ? 'Карта: есть' : 'Карта: нет'));
     if (hintsAvailable({ distance })) rows.append(detailRow('Подсказки: есть'));
     if (distance.controlTimeMinutes) rows.append(detailRow(`Контр.время: ${distance.controlTimeMinutes} мин`));
@@ -4589,7 +4589,7 @@ function showMarkConfirmation(label, time) {
   $('markBannerTitle').textContent = 'ОТМЕТКА ЗАПИСАНА';
   const number = label && label.number ? label.number : '';
   const duplicate = label && label.duplicate ? ' · дубль' : '';
-  $('markBannerDetail').textContent = `${number}${duplicate} В· ${formatClock(time)}`;
+  $('markBannerDetail').textContent = `${number}${duplicate} · ${formatClock(time)}`;
 
   banner.classList.remove('hidden');
   banner.classList.remove('show');
@@ -4642,7 +4642,7 @@ function showOutcome(kind, label, code) {
   // Дублируем исход всплывающей строкой: она видна при любом размере окна
   // камеры и не зависит от верстки нижнего блока
   if (kind === 'recorded' && rogaineMode() && label) {
-    setStatus(lines.join(' В· '), 'good');
+    setStatus(lines.join(' · '), 'good');
     // Итог дублируем прямо под номером пункта в панели: туда смотрит участник
     state.outcomeHints = lines.slice(1).join('\n');
     state.outcomeUntil = Date.now() + MARKED_MESSAGE_MILLIS;
@@ -6053,6 +6053,13 @@ function bind() {
   $('protoMore').addEventListener('click', () => {
     protocolExpanded = !protocolExpanded;
     renderProtocol(state.event.distance || {});
+    if (protocolExpanded) {
+      // Строки добавляются над кнопкой: без этого экран остаётся внизу,
+      // и кажется, что показаны не все участники.
+      requestAnimationFrame(() => {
+        $('detailProtocol').scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+    }
   });
   // Назад с дистанции: откуда пришли — туда и возвращаемся.
   // Экран группы при открытии дистанции прячется, поэтому смотрим историю,
