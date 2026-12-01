@@ -1258,7 +1258,7 @@ function addCloudCardClose(card) {
   close.className = 'cloud-card-close';
   close.type = 'button';
   close.setAttribute('aria-label', 'Закрыть');
-  close.textContent = 'Г—';
+  close.textContent = '×';
   close.addEventListener('click', (event) => {
     event.stopPropagation();
     closeCloudMapCard();
@@ -3408,7 +3408,7 @@ function loadMapKind() {
 
 /** Время как в приложении: чч:мм:сс или мм:сс. */
 function formatDuration(millis) {
-  if (!Number.isFinite(millis) || millis <= 0) return 'вЂ”';
+  if (!Number.isFinite(millis) || millis <= 0) return '-';
   const total = Math.ceil(millis / 1000);
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
@@ -3424,7 +3424,7 @@ function formatSplitTime(millis) {
 }
 
 function formatClock(millis) {
-  if (!Number.isFinite(millis) || millis <= 0) return 'вЂ”';
+  if (!Number.isFinite(millis) || millis <= 0) return '-';
   return new Date(Math.ceil(millis / 1000) * 1000).toLocaleTimeString('ru-RU');
 }
 
@@ -3680,7 +3680,7 @@ function protocolRowRogaine(row) {
 
   const time = document.createElement('span');
   time.className = 'proto-time';
-  time.textContent = row.status === 'OK' ? formatDuration(row.elapsed) : 'вЂ”';
+  time.textContent = row.status === 'OK' ? formatDuration(row.elapsed) : '-';
 
   const score = document.createElement('span');
   score.className = 'proto-score';
@@ -3712,16 +3712,16 @@ function protocolRow(row, rogaine) {
   result.className = 'proto-result';
   result.textContent = row.status === 'OK'
     ? (rogaine ? String(row.total) : formatDuration(row.elapsed))
-    : 'вЂ”';
+    : '-';
 
   const behind = document.createElement('span');
   behind.className = 'proto-behind';
   if (row.status !== 'OK') {
     behind.textContent = '';
   } else if (rogaine) {
-    behind.textContent = row.penalty ? `в€’${row.penalty}` : '0';
+    behind.textContent = row.penalty ? `-${row.penalty}` : '0';
   } else {
-    behind.textContent = row.behind ? '+' + formatDuration(row.behind) : 'вЂ”';
+    behind.textContent = row.behind ? '+' + formatDuration(row.behind) : '-';
   }
 
   item.append(place, nick, result, behind);
@@ -4066,7 +4066,7 @@ function openParticipant(row, rogaine, fromProtocol = true) {
       'Результат',
       row.status && row.status !== 'OK'
         ? row.status
-        : (row.startTime && row.finishTime ? formatDuration(row.elapsed) : 'вЂ”')
+        : (row.startTime && row.finishTime ? formatDuration(row.elapsed) : '-')
     );
     if (rogaine) {
       summaryRow('Баллы без штрафа', String(row.score ?? 0));
@@ -4251,11 +4251,11 @@ function openParticipant(row, rogaine, fromProtocol = true) {
       times.className = 'split-times';
       const stage = document.createElement('span');
       stage.className = 'split-line';
-      stage.textContent = leg === null ? 'вЂ”' : formatSplitTime(leg);
+      stage.textContent = leg === null ? '-' : formatSplitTime(leg);
       const total = document.createElement('span');
       total.className = 'split-line total';
       total.textContent = elapsedRounded === null
-        ? 'вЂ”'
+        ? '-'
         : formatSplitTime(elapsedRounded);
       times.append(stage, total);
       item.append(times);
