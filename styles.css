@@ -601,6 +601,11 @@ html[data-theme="dark"] .event-icon-img { filter: invert(1); }
 .proto-row.duplicate .proto-place,
 .proto-row.duplicate .proto-behind { color: var(--dup-on); }
 .proto-row.duplicate:active { background: var(--dup-active); }
+/* Свои результаты важнее жёлтой пометки повтора */
+.proto-row.own { background: #e8f5e9; color: #1b5e20; }
+.proto-row.own .proto-place,
+.proto-row.own .proto-behind { color: #1b5e20; }
+.proto-row.own:active { background: #d7ecdb; }
 .proto-legend { margin: 6px 0 0; }
 .proto-row.static { cursor: default; }
 .proto-place { min-width: 28px; font-weight: 600; color: var(--on-surface-variant); }

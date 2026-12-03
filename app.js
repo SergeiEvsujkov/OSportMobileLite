@@ -3633,12 +3633,16 @@ let protocolExpanded = false;
 function renderProtocol(distance) {
   const rows = buildProtocol(distance);
   const rogaine = rogaineMode();
+  const meCode = identity().code;
 
   $('detailProtocol').classList.remove('hidden');
   $('protoEmpty').classList.toggle('hidden', rows.length > 0);
   $('protoCount').textContent = `Участников: ${participantCount(rows)}`;
-  // Пояснение показываем только когда есть участники с несколькими строками
-  $('protoLegend').classList.toggle('hidden', !rows.some((row) => row.duplicate));
+  // Пояснение показываем только для чужих повторов: свои — зелёные
+  $('protoLegend').classList.toggle(
+    'hidden',
+    !rows.some((row) => row.duplicate && row.userId !== meCode)
+  );
 
   const list = $('protoList');
   list.textContent = '';
@@ -3658,7 +3662,11 @@ function renderProtocol(distance) {
     list.append(head);
 
     const shown = protocolExpanded ? rows : rows.slice(0, PROTOCOL_PREVIEW_ROWS);
-    shown.forEach((row) => list.append(rogaine ? protocolRowRogaine(row) : protocolRow(row, false)));
+    shown.forEach((row) => {
+      const item = rogaine ? protocolRowRogaine(row) : protocolRow(row, false);
+      if (row.userId === meCode) item.classList.add('own');
+      list.append(item);
+    });
   }
 
   const more = $('protoMore');
