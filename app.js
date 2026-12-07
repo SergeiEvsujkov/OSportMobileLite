@@ -3437,9 +3437,6 @@ const PROTOCOL_PREVIEW_ROWS = 10;
  * иначе «финиш».
  */
 function resultStatusOf(row, distance) {
-  if (!row.startTime) return 'DNS';
-  if (!row.finishTime) return 'DNF';
-
   const starts = startAliasCodes(distance);
   const route = (distance.order || []).map((code) => String(code))
     .filter((code) => !starts.has(code) && !isFinish(code, false));
@@ -3449,8 +3446,13 @@ function resultStatusOf(row, distance) {
     .map((mark) => String(mark.code))
     .filter((code) => !starts.has(code) && !isFinish(code, false));
 
-  if (taken.length !== route.length) return 'DSQ';
-  return taken.every((code, index) => code === route[index]) ? 'OK' : 'DSQ';
+  // Как reviewMarks в приложении: лишняя отметка не сдвигает маршрут,
+  // но и не делает результат DSQ, если все пункты взяты по порядку.
+  let position = 0;
+  taken.forEach((code) => {
+    if (position < route.length && route[position] === code) position += 1;
+  });
+  return position === route.length ? 'OK' : 'DSQ';
 }
 
 /** Баллы рогейна: очки пунктов без повторов, старт и финиш не считаются. */
@@ -3524,26 +3526,33 @@ function buildProtocol(distance) {
   });
 
   const rows = results.map((row) => {
-    // Округляем каждую отметку один раз; все дальнейшие времена — разности.
+    // Округляем как floorToSeconds в приложении: доли секунды отбрасываются.
     const allMarks = (Array.isArray(row.marks) ? row.marks : []).map((mark) => ({
       ...mark,
-      time: Math.ceil((mark.time || 0) / 1000) * 1000,
+      time: Math.floor((mark.time || 0) / 1000) * 1000,
     }));
     // В протокол идут только отметки между последним стартом и первым финишем
     const counted = attemptMarks(allMarks, rogaine);
     // В рогейне сплит показывает все отметки, а очки считаются по зачётным
     const marks = rogaine ? allMarks : counted;
-    const status = rogaine
-      ? (!row.startTime ? 'DNS' : row.finishTime ? 'OK' : 'DNF')
-      : resultStatusOf({ ...row, marks }, distance);
-    const startMark = marks.find((mark) => isStart(String(mark.code), rogaine));
-    const finishMark = marks.find((mark) => isFinish(String(mark.code), rogaine));
-    const startValue = startMark ? startMark.time : Math.ceil((row.startTime || 0) / 1000) * 1000;
-    const finishValue = finishMark ? finishMark.time : Math.ceil((row.finishTime || 0) / 1000) * 1000;
+    const startValue = Math.floor((row.startTime || 0) / 1000) * 1000;
+    const finishMark = marks
+      .filter((mark) => isFinish(String(mark.code), rogaine))
+      .reduce((bestMark, mark) => (!bestMark || mark.time < bestMark.time ? mark : bestMark), null);
+    const finishValue = finishMark
+      ? finishMark.time
+      : Math.floor((row.finishTime || 0) / 1000) * 1000;
+    const status = !startValue
+      ? 'DNS'
+      : !finishValue
+        ? 'DNF'
+        : rogaine
+          ? 'OK'
+          : resultStatusOf({ ...row, marks: counted }, distance);
     const elapsed = startValue && finishValue ? Math.max(0, finishValue - startValue) : 0;
     const score = rogaine ? rogainePoints(counted) : 0;
-    const penalty = rogaine && row.finishTime && row.startTime
-      ? rogainePenaltyOf(row.finishTime, row.startTime, distance.controlTimeMinutes, distance.penaltyPerMinute)
+    const penalty = rogaine && startValue && finishValue
+      ? rogainePenaltyOf(finishValue, startValue, distance.controlTimeMinutes, distance.penaltyPerMinute)
       : { minutes: 0, points: 0 };
 
     return {
