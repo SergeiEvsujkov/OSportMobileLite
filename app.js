@@ -24,6 +24,7 @@ const STORAGE = {
   screen: 'osport.lite.screen',   // какой экран был открыт
   vkNames: 'osport.lite.vkNames', // ник по каждому профилю ВК на этом устройстве
   pendingResults: 'osport.lite.pendingResults', // результаты, которые не удалось отправить
+  cloudReverse: 'osport.lite.cloudReverse', // список облака перевёрнут
 };
 
 const state = {
@@ -1153,15 +1154,17 @@ function renderCloud() {
 
   const list = $('cloudList');
   list.textContent = '';
-
-  matched.forEach((items) => list.append(cloudCard(items)));
+  const ordered = readJson(STORAGE.cloudReverse, false) === true
+    ? matched.slice().reverse()
+    : matched;
+  ordered.forEach((items) => list.append(cloudCard(items)));
 
   list.classList.toggle('hidden', cloudMapMode);
   const searchBox = $('cloudSearchBox');
   if (searchBox) searchBox.style.display = cloudMapMode ? 'none' : '';
   $('cloudMap').classList.toggle('hidden', !cloudMapMode);
   $('cloudMapCard').classList.toggle('hidden', !cloudMapMode || !cloudMapCardEntry);
-  if (cloudMapMode) renderCloudMap(matched);
+  if (cloudMapMode) renderCloudMap(ordered);
   else {
     mapState.cloudEntries = null;
     cloudMapCardEntry = null;
@@ -6048,6 +6051,10 @@ function bind() {
   });
   $('openCloud').addEventListener('click', openCloud);
   $('cloudRefresh').addEventListener('click', openCloud);
+  $('cloudReverse')?.addEventListener('click', () => {
+    writeJson(STORAGE.cloudReverse, readJson(STORAGE.cloudReverse, false) !== true);
+    renderCloud();
+  });
   const cloudMapToggle = $('cloudMapToggle');
   if (cloudMapToggle) cloudMapToggle.addEventListener('click', async () => {
     cloudMapMode = !cloudMapMode;
